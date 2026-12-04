@@ -364,6 +364,23 @@ var _hmt = _hmt || [];
   </div>
 
   <div class="kpi-section">
+    <div class="kpi-section-title">
+      大区经理明细表 
+      <span id="mgrDetailFilter" style="font-size:12px;color:#2563eb;font-weight:400;margin-left:8px;"></span>
+      <label style="font-size:12px;color:#64748b;font-weight:400;margin-left:12px;">
+        <input type="checkbox" id="mgrDetailShowAll" onchange="renderAll()"> <span style="color:#dc2626;font-weight:600;">显示全部月份</span>
+      </label>
+      <button onclick="exportMgrDetailXlsx()" style="margin-left:12px;font-size:11px;padding:2px 8px;border:1px solid #2563eb;border-radius:4px;background:#fff;color:#2563eb;cursor:pointer;">导出Excel</button>
+    </div>
+    <div class="ctrl-row">
+      <span class="ctrl-label">指标:</span>
+      <select id="mgrDetailMetric" onchange="renderAll()"></select>
+      <span style="font-size:12px;color:#64748b;margin-left:8px;">筛选年月: <span id="mgrDetailMonth"></span></span>
+    </div>
+    <div id="chartMgrDetail" class="detail-table-wrap" style="max-height:600px;overflow:auto;"></div>
+  </div>
+
+  <div class="kpi-section">
     <div class="kpi-section-title">区域经理月度趋势 </div>
     <div class="ctrl-row">
       <span class="ctrl-label">指标:</span>
@@ -623,7 +640,7 @@ function initFilters(){
   // eng dropdown: handled by showEngDropdown
   // 指标下拉
   METRICS.forEach(function(m){ 
-    ['srcMetric','goldMetric','ntypeMetric','personMetric','skuMetric','mgrMetric','mgrTrendMetric','regionMetric','regionTrendMetric','regionDetailMetric','netMetric','netDetailMetric','attrMetric','engDetailMetric'].forEach(function(id){ 
+    ['srcMetric','goldMetric','ntypeMetric','personMetric','skuMetric','mgrMetric','mgrTrendMetric','mgrDetailMetric','regionMetric','regionTrendMetric','regionDetailMetric','netMetric','netDetailMetric','attrMetric','engDetailMetric'].forEach(function(id){ 
       var el=document.getElementById(id);
       if(el) el.add(new Option(m,m));
     });
@@ -640,6 +657,7 @@ function initFilters(){
   document.getElementById('skuMetric').value='一次就好率';
   document.getElementById('mgrMetric').value='一次就好率';
   document.getElementById('mgrTrendMetric').value='一次就好率';
+  document.getElementById('mgrDetailMetric').value='一次就好率';
   document.getElementById('regionMetric').value='一次就好率';
   document.getElementById('regionTrendMetric').value='一次就好率';
   document.getElementById('regionDetailMetric').value='一次就好率';
@@ -1012,6 +1030,7 @@ function renderAll(){
   renderPartsRatioChart(agg);
   renderManagerChart(agg);
   renderManagerTrendChart(agg);
+  renderMgrDetailTable(agg);
   renderRegionChart(agg);
   syncRegionTrendMgr(agg);
   renderRegionTrendChart(agg);
@@ -2357,6 +2376,214 @@ function renderRegionDetailTable(agg){
   html+='<div style="text-align:right;padding:4px 8px;font-size:12px;color:#94a3b8;">共 '+rows.length+' 条记录</div>';
   document.getElementById('chartRegionDetail').innerHTML=html;
 }
+
+// === 大区经理明细表（结构同区域经理明细表，按大区经理汇总） ===
+function renderMgrDetailTable(agg){
+  var selEl=document.getElementById('mgrDetailMetric');
+  if(!selEl) return;
+  var metric=selEl.value;
+  var showAllEl=document.getElementById('mgrDetailShowAll');
+  var showAll=showAllEl?showAllEl.checked:false;
+  var managers=DICT.managers||[];
+  var start=FILTERS.monthStart, end=FILTERS.monthEnd;
+  var sortKey=window._mgrDetailSort||{col:'rate_'+end,asc:true};
+  var rows=[];
+  managers.forEach(function(name,idx){
+    var arr=agg.byManager?agg.byManager[idx]:null;
+    if(!arr) return;
+    var st=0,sn=0,sy=0,sp=0,spy=0,sb=0;
+    for(var mi=start;mi<=end;mi++){var ca=arr[mi];if(!ca)continue;st+=ca.total;sn+=ca.njy;sy+=ca.ycjh;sp+=ca.parts;spy+=ca.parts_ycjh;sb+=ca.both;}
+    if(!st) return;
+    var fullObj={total:st,njy:sn,ycjh:sy,parts:sp,parts_ycjh:spy,both:sb};
+    var lastVal=d1(rate5(fullObj)[metric]);
+    var failCnt=metricFailCnt(metric,fullObj);
+    var lastC=arr[end];
+    var curRateVal=lastC&&lastC.total?d1(rate5(lastC)[metric]):0;
+    var curFail=metricFailCnt(metric,lastC);
+    rows.push({name:name,idx:idx,lastVal:lastVal,total:st,parts:sp,failCnt:failCnt,curRate:curRateVal,curFail:curFail,fullRate:rate5(fullObj)[metric],arr:arr});
+  });
+  function doSort(){
+    var mm=sortKey.col.match(/^(total|fail|rate|mom)_(\d+)$/);
+    if(mm){
+      var mi=parseInt(mm[2]);
+      if(mm[1]==='total') rows.sort(function(a,b){var va=a.arr[mi]?a.arr[mi].total:0;var vb=b.arr[mi]?b.arr[mi].total:0;return sortKey.asc?va-vb:vb-va;});
+      else if(mm[1]==='fail') rows.sort(function(a,b){var va=a.arr[mi]?a.arr[mi].total-(a.arr[mi].ycjh||0):0;var vb=b.arr[mi]?b.arr[mi].total-(b.arr[mi].ycjh||0):0;return sortKey.asc?va-vb:vb-va;});
+      else if(mm[1]==='rate') rows.sort(function(a,b){var va=a.arr[mi]&&a.arr[mi].total?d1(rate5(a.arr[mi])[metric]):0;var vb=b.arr[mi]&&b.arr[mi].total?d1(rate5(b.arr[mi])[metric]):0;return sortKey.asc?va-vb:vb-va;});
+      else if(mm[1]==='mom') rows.sort(function(a,b){var pa=a.arr[mi-1],pb=b.arr[mi-1];var va=a.arr[mi]&&pa&&pa.total?d1(rate5(a.arr[mi])[metric]-rate5(pa)[metric]):0;var vb=b.arr[mi]&&pb&&pb.total?d1(rate5(b.arr[mi])[metric]-rate5(pb)[metric]):0;return sortKey.asc?va-vb:vb-va;});
+      return;
+    }
+    if(sortKey.col==='name') rows.sort(function(a,b){return sortKey.asc?a.name.localeCompare(b.name):b.name.localeCompare(a.name);});
+    else if(sortKey.col==='total') rows.sort(function(a,b){return sortKey.asc?a.total-b.total:b.total-a.total;});
+    else if(sortKey.col==='fail') rows.sort(function(a,b){return sortKey.asc?a.failCnt-b.failCnt:b.failCnt-a.failCnt;});
+    else if(sortKey.col==='val') rows.sort(function(a,b){return sortKey.asc?a.fullRate-b.fullRate:b.fullRate-a.fullRate;});
+    else if(sortKey.col==='curRate') rows.sort(function(a,b){return sortKey.asc?a.curRate-b.curRate:b.curRate-a.curRate;});
+    else if(sortKey.col==='curFail') rows.sort(function(a,b){return sortKey.asc?a.curFail-b.curFail:b.curFail-a.curFail;});
+    else rows.sort(function(a,b){return sortKey.asc?a.curFail-b.curFail:b.curFail-a.curFail;});
+  }
+  doSort();
+  // 总计行（全年累计 start~end）
+  var sumTotal=0,sumNjy=0,sumYcjh=0,sumParts=0,sumPartsYcjh=0,sumBoth=0;
+  rows.forEach(function(r){
+    for(var mi=start;mi<=end;mi++){var c=r.arr[mi];if(c){sumTotal+=c.total;sumNjy+=c.njy;sumYcjh+=c.ycjh;sumParts+=c.parts;sumPartsYcjh+=c.parts_ycjh;sumBoth+=c.both;}}
+  });
+  var sumObj={total:sumTotal,njy:sumNjy,ycjh:sumYcjh,parts:sumParts,parts_ycjh:sumPartsYcjh,both:sumBoth};
+  var totalRateDisp=rate5(sumObj)[metric].toFixed(1);
+  var totalFail=metricFailCnt(metric,sumObj);
+  // 筛选状态提示
+  var notes=[];
+  if(FILTERS.managers.length>0) notes.push('已选大区经理 '+FILTERS.managers.length+' 个');
+  if(FILTERS.regionManagers.length>0) notes.push('已选区域经理 '+FILTERS.regionManagers.length+' 个');
+  document.getElementById('mgrDetailFilter').textContent=notes.length?'当前筛选: '+notes.join(' · '):'';
+  var cmEl=document.getElementById('mgrDetailMonth');
+  if(cmEl) cmEl.textContent=MONTHS[start]+'~'+MONTHS[end];
+  // 表头
+  var html='<table class="detail-tbl"><thead><tr>'+
+    '<th rowspan="2" style="width:40px;min-width:40px;background:#f1f5f9;text-align:center;position:sticky;left:0;z-index:3;">序号</th>'+
+    '<th rowspan="2" onclick="mgrDetailSort(\'name\')" style="width:140px;min-width:140px;cursor:pointer;background:#f1f5f9;position:sticky;left:40px;z-index:3;">大区经理'+(sortKey.col==='name'?(sortKey.asc?' ▲':' ▼'):'')+'</th>'+
+    '<th colspan="3" style="background:#dbeafe;text-align:center;font-size:13px;">全年汇总</th>';
+  for(var mi=start;mi<=end;mi++){
+    if(!showAll && mi!==end) continue;
+    html+='<th colspan="4" style="'+(mi===end?'background:#dcfce7;':'')+'">'+MONTHS[mi]+(mi===end?' <span style="color:#2563eb;font-weight:400;">(当月)</span>':'')+'</th>';
+  }
+  html+='</tr><tr>'+
+    '<th onclick="mgrDetailSort(\'total\')" style="cursor:pointer;background:#dbeafe;position:sticky;top:28px;z-index:2;">工单量'+(sortKey.col==='total'?(sortKey.asc?' ▲':' ▼'):'')+'</th>'+
+    '<th onclick="mgrDetailSort(\'fail\')" style="cursor:pointer;background:#dbeafe;position:sticky;top:28px;z-index:2;">否工单量'+(sortKey.col==='fail'?(sortKey.asc?' ▲':' ▼'):'')+'</th>'+
+    '<th onclick="mgrDetailSort(\'val\')" style="cursor:pointer;background:#dbeafe;position:sticky;top:28px;z-index:2;">率(%)'+(sortKey.col==='val'?(sortKey.asc?' ▲':' ▼'):'')+'</th>';
+  for(var mi=start;mi<=end;mi++){
+    if(!showAll && mi!==end) continue;
+    var bgc=(mi===end?'#dcfce7':'#f1f5f9');
+    html+='<th class="sub-h" onclick="mgrDetailSort(\'total_'+mi+'\')" style="cursor:pointer;font-weight:700;position:sticky;top:28px;z-index:2;background:'+bgc+';">工单量'+(sortKey.col==='total_'+mi?(sortKey.asc?' ▲':' ▼'):'')+'</th>'+
+      '<th class="sub-h" onclick="mgrDetailSort(\'fail_'+mi+'\')" style="cursor:pointer;font-weight:700;position:sticky;top:28px;z-index:2;background:'+bgc+';">否工单量'+(sortKey.col==='fail_'+mi?(sortKey.asc?' ▲':' ▼'):'')+'</th>'+
+      '<th class="sub-h" onclick="mgrDetailSort(\'rate_'+mi+'\')" style="cursor:pointer;font-weight:700;position:sticky;top:28px;z-index:2;background:'+bgc+';">率(%)'+(sortKey.col==='rate_'+mi?(sortKey.asc?' ▲':' ▼'):'')+'</th>'+
+      '<th class="sub-h" onclick="mgrDetailSort(\'mom_'+mi+'\')" style="cursor:pointer;font-weight:700;position:sticky;top:28px;z-index:2;background:'+bgc+';">环比'+(sortKey.col==='mom_'+mi?(sortKey.asc?' ▲':' ▼'):'')+'</th>';
+  }
+  html+='</tr></thead><tbody>';
+  // 总计行
+  html+='<tr style="position:sticky;top:56px;z-index:2;background:#f0f6ff;font-weight:700;"><td style="position:sticky;left:0;z-index:3;background:#f0f6ff;text-align:center;"></td><td style="position:sticky;left:40px;z-index:3;background:#f0f6ff;">总计</td><td>'+metricTotalCnt(metric,{total:sumTotal,parts:sumParts})+'</td><td>'+totalFail+'</td><td>'+totalRateDisp+'%</td>';
+  for(var mi=start;mi<=end;mi++){
+    if(!showAll&&mi!==end) continue;
+    var tC=agg.byMonth[mi];
+    var tVal=tC&&tC.total?d1(rate5(tC)[metric]):'-';
+    var tPrev=agg.byMonth[mi-1];
+    var tMomV=tC&&tC.total&&tPrev&&tPrev.total?d1(rate5(tC)[metric]-rate5(tPrev)[metric]):null;
+    html+='<td>'+(tC&&metricTotalCnt(metric,tC)?metricTotalCnt(metric,tC):'-')+'</td><td>'+(tC?metricFailCnt(metric,tC):'-')+'</td><td>'+(typeof tVal==='number'?tVal+'%':'-')+'</td><td style="color:'+momColor(metric,tMomV)+';">'+momSign(tMomV)+'</td>';
+  }
+  html+='</tr>';
+  rows.forEach(function(r, ri){
+    html+='<tr><td style="text-align:center;position:sticky;left:0;z-index:1;background:#fff;">'+(ri+1)+'</td><td style="font-weight:600;position:sticky;left:40px;z-index:1;background:#fff;">'+r.name+'</td><td>'+metricTotalCnt(metric,{total:r.total,parts:r.parts})+'</td><td>'+r.failCnt+'</td><td style="font-weight:700;">'+r.lastVal+'%</td>';
+    for(var mi=start;mi<=end;mi++){
+      if(!showAll && mi!==end) continue;
+      var c=r.arr[mi];
+      var val=c? d1(rate5(c)[metric]):'-';
+      var prev=r.arr[mi-1];
+      var momV=(prev&&prev.total)?d1(rate5(c)[metric]-rate5(prev)[metric]):null;
+      html+='<td>'+(c?metricTotalCnt(metric,c):'-')+'</td><td>'+(c?metricFailCnt(metric,c):'-')+'</td><td>'+(mi===end?'<b>'+val+'%</b>':val+'%')+'</td><td style="color:'+momColor(metric,momV)+';">'+momSign(momV)+'</td>';
+    }
+    html+='</tr>';
+  });
+  html+='</tbody></table>';
+  html+='<div style="text-align:right;padding:4px 8px;font-size:12px;color:#94a3b8;">共 '+rows.length+' 条记录</div>';
+  document.getElementById('chartMgrDetail').innerHTML=html;
+}
+
+function mgrDetailSort(col){
+  var s=window._mgrDetailSort||{col:'rate_'+FILTERS.monthEnd,asc:true};
+  if(s.col===col) s.asc=!s.asc;
+  else {s.col=col; s.asc=true;}
+  window._mgrDetailSort=s;
+  renderAll();
+}
+
+// 导出大区经理明细表为Excel(xlsx)
+function exportMgrDetailXlsx(){
+  var tbl=document.querySelector('#chartMgrDetail table');
+  if(!tbl){ alert('请先打开大区经理明细表'); return; }
+  var metric=document.getElementById('mgrDetailMetric').value;
+  var notes=[];
+  if(FILTERS.managers.length>0) notes.push('已选大区经理 '+FILTERS.managers.length+' 个');
+  if(FILTERS.regionManagers.length>0) notes.push('已选区域经理 '+FILTERS.regionManagers.length+' 个');
+  var filterText=notes.length?'当前筛选: '+notes.join(' · '):'当前筛选: 全部';
+  var start=FILTERS.monthStart, end=FILTERS.monthEnd;
+  var showAll=document.getElementById('mgrDetailShowAll').checked;
+  var nMonths=0;
+  for(var mi=start;mi<=end;mi++){ if(showAll||mi===end) nMonths++; }
+  var nStatic=5; // 序号+大区经理+工单量+否工单量+率(%)
+  var totalCols=nStatic+nMonths*4;
+  var row0=[],row1=[];
+  row0.push('序号');row1.push('');
+  row0.push('大区经理');row1.push('');
+  row0.push('全年汇总');row1.push('工单量');
+  row0.push('');row1.push('否工单量');
+  row0.push('');row1.push('率(%)');
+  for(var mi=start;mi<=end;mi++){
+    if(!showAll&&mi!==end) continue;
+    row0.push(MONTHS[mi]);row1.push('工单量');
+    row0.push('');row1.push('否工单量');
+    row0.push('');row1.push('率(%)');
+    row0.push('');row1.push('环比');
+  }
+  var aoa=[row0,row1];
+  var trs=tbl.querySelectorAll('tr');
+  for(var ri=2;ri<trs.length;ri++){
+    var tds=trs[ri].querySelectorAll('td');
+    var row=[];
+    tds.forEach(function(td){ row.push(td.textContent.trim().replace(/[▲▼]/g,'')); });
+    if(row.length>0) aoa.push(row);
+  }
+  aoa.unshift([]);
+  aoa.unshift(['大区经理明细表 · '+filterText+' · 指标: '+metric]);
+  var merges=[];
+  merges.push({s:{r:0,c:0},e:{r:0,c:totalCols-1}});
+  merges.push({s:{r:1,c:0},e:{r:1,c:totalCols-1}});
+  // 前2个静态列(序号/大区经理): 合并row0+row1(r2-3)
+  for(var c=0;c<2;c++) merges.push({s:{r:2,c:c},e:{r:3,c:c}});
+  // 全年汇总: 合并row0 col2-4
+  merges.push({s:{r:2,c:2},e:{r:2,c:4}});
+  // 每月: 合并row0 4列
+  for(var mi=0;mi<nMonths;mi++){
+    var col=2+3+mi*4;
+    merges.push({s:{r:2,c:col},e:{r:2,c:col+3}});
+  }
+  var ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws['!merges']=merges;
+  for(var r=4;r<aoa.length;r++){
+    for(var c=0;c<totalCols;c++){
+      var addr=XLSX.utils.encode_cell({r:r,c:c});
+      var cell=ws[addr];
+      if(!cell||typeof cell.v!=='string') continue;
+      var txt=cell.v.replace(/,/g,'');
+      if(txt.indexOf('%')>=0){
+        var pct=parseFloat(txt);
+        if(!isNaN(pct)) ws[addr]={t:'n',v:pct/100,z:'0.0%'};
+      }
+      else if(/^[\d,]+$/.test(txt)){
+        var num=parseInt(txt);
+        if(!isNaN(num)) ws[addr]={t:'n',v:num,z:'#,##0'};
+      }
+      else if(/^[+\-]\d+(\.\d+)?$/.test(txt)){
+        var chg=parseFloat(txt);
+        if(!isNaN(chg)) ws[addr]={t:'n',v:chg,z:'+0.0;-0.0'};
+      }
+    }
+  }
+  ws['!cols']=Array(totalCols).fill(0).map(function(_,i){return {wch:i<5?14:10};});
+  function sc(addr,style){ if(ws[addr]){ if(!ws[addr].s) ws[addr].s={}; Object.assign(ws[addr].s, style); } }
+  sc('A1',{font:{bold:true,sz:14,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'2563EB'}},alignment:{horizontal:'center',vertical:'center'}});
+  for(var c=0;c<totalCols;c++){
+    sc(XLSX.utils.encode_cell({r:2,c:c}),{font:{bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'1E3A8A'}},alignment:{horizontal:'center'},border:{top:{style:'thin'},bottom:{style:'thin'},left:{style:'thin'},right:{style:'thin'}}});
+    sc(XLSX.utils.encode_cell({r:3,c:c}),{font:{bold:true,color:{rgb:'1E3A8A'}},fill:{fgColor:{rgb:'DBEAFE'}},alignment:{horizontal:'center'},border:{top:{style:'thin'},bottom:{style:'thin'},left:{style:'thin'},right:{style:'thin'}}});
+  }
+  for(var r=4;r<aoa.length;r++){
+    for(var c=0;c<totalCols;c++){
+      sc(XLSX.utils.encode_cell({r:r,c:c}),{alignment:{horizontal:'center'},border:{top:{style:'thin',color:{rgb:'E5E7EB'}},bottom:{style:'thin',color:{rgb:'E5E7EB'}},left:{style:'thin',color:{rgb:'E5E7EB'}},right:{style:'thin',color:{rgb:'E5E7EB'}}}});
+    }
+  }
+  ws['!freeze']={xSplit:0,ySplit:4};
+  var wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,'大区经理明细');
+  XLSX.writeFile(wb,'大区经理明细_'+MONTHS[end]+'.xlsx');
+}
+
 // 表格排序点击函数
 // 环比颜色：换件比例越低越好（涨红跌绿），其他越高越好（涨绿跌红）
 function momColor(metric,delta){
